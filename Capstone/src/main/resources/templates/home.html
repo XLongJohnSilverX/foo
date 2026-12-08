@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Project Tracker - Backlog &amp; Tasks</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-body-tertiary text-body min-vh-100">
+
+<!-- Top Bar with search -->
+<nav class="navbar bg-white border-bottom sticky-top py-2">
+    <div class="container-fluid px-4 gap-3 flex-wrap flex-lg-nowrap">
+        <div class="d-flex align-items-center gap-3">
+            <a class="navbar-brand fw-bold d-flex align-items-center gap-2 m-0" th:href="@{/}">
+                <span class="badge text-bg-primary px-2 py-1">PT</span>
+                <span>Project Tracker</span>
+            </a>
+
+            <button id="toggleNewBtn"
+                    type="button"
+                    class="btn btn-primary btn-sm fw-semibold px-3"
+                    onclick="toggleNewForm()">
+                Create
+            </button>
+            <a th:href="@{/reports}" class="btn btn-outline-secondary btn-sm">Reports</a>
+        </div>
+        <div id="searchContainer" class="position-relative flex-grow-1 mx-lg-auto my-1 my-lg-0" style="max-width: 460px;">
+            <input id="globalSearch"
+                   type="search"
+                   class="form-control form-control-sm bg-body-tertiary"
+                   placeholder="Search tasks, bugs, projects, or assignees..."
+                   autocomplete="off"
+                   oninput="handleGlobalSearch()"
+                   onfocus="handleGlobalSearch()">
+
+            <div id="searchDropdown"
+                 class="list-group position-absolute top-100 start-0 end-0 mt-1 shadow z-3 overflow-auto d-none"
+                 style="max-height: 360px;"></div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 ms-auto ms-lg-0">
+            <span class="text-body-secondary small d-none d-md-inline">
+                Signed in as <strong th:text="${username}">user</strong>
+            </span>
+            <form th:action="@{/logout}" method="post" class="m-0">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Sign Out</button>
+            </form>
+        </div>
+    </div>
+</nav>
+
+<main class="container-fluid px-4 py-4">
+    <div id="newItemPanel" class="card border border-primary-subtle shadow-sm mb-4 d-none">
+        <div class="card-body p-4">
+            <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom">
+                <h2 id="newFormHeading" class="h6 fw-bold text-uppercase mb-0">Create Task</h2>
+                <button type="button" class="btn-close" aria-label="Close" onclick="toggleNewForm()"></button>
+            </div>
+
+            <form th:action="@{/items}" method="post">
+                <div class="row g-3">
+                    <div class="col-12 col-md-4">
+                        <label for="kindSelect" class="form-label small fw-semibold">Issue Type</label>
+                        <select id="kindSelect" name="kind" class="form-select form-select-sm" onchange="syncFormFields()">
+                            <option th:each="t : ${workItemTypes}"
+                                    th:value="${t.name()}"
+                                    th:selected="${t.name() == 'TASK'}"
+                                    th:text="${t.name()}">
+                                TASK
+                            </option>
+                            <option value="PROJECT">PROJECT</option>
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <label for="title" class="form-label small fw-semibold">Summary</label>
+                        <input id="title" type="text" name="title" class="form-control form-control-sm" placeholder="What needs to get done today?" required>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <label for="status" class="form-label small fw-semibold">Status</label>
+                        <select id="status" name="status" class="form-select form-select-sm">
+                            <option th:each="s : ${statuses}"
+                                    th:value="${s}"
+                                    th:text="${#strings.replace(s.name(), '_', ' ')}">
+                                NOT STARTED
+                            </option>
+                        </select>
+                    </div>
+
+                    <div id="projectFields" class="col-12 col-md-4 d-none">
+                        <label for="startDate" class="form-label small fw-semibold">Start Date</label>
+                        <input id="startDate" type="date" name="startDate" class="form-control form-control-sm">
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <label for="dueDate" class="form-label small fw-semibold">Due Date</label>
+                        <input id="dueDate" type="date" name="dueDate" class="form-control form-control-sm">
+                    </div>
+
+                    <div id="workItemFields" class="col-12">
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label for="projectSelect" class="form-label small fw-semibold">Project</label>
+                                <select id="projectSelect" name="projectId" class="form-select form-select-sm">
+                                    <option value="">No Project (Unassigned)</option>
+                                    <option th:each="proj : ${projects}"
+                                            th:value="${proj.id}"
+                                            th:text="${proj.title}">
+                                        Project Title
+                                    </option>
+                                </select>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label for="assigneeUsername" class="form-label small fw-semibold">Assignee</label>
+                                <select id="assigneeUsername" name="assigneeUsername" class="form-select form-select-sm">
+                                    <option th:each="u : ${users}"
+                                            th:value="${u.username}"
+                                            th:selected="${u.username == username}"
+                                            th:text="${u.username}">
+                                        user
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <label for="description" class="form-label small fw-semibold">Description</label>
+                        <textarea id="description" name="description" rows="2" class="form-control form-control-sm" placeholder="Context, steps, or notes..."></textarea>
+                    </div>
+                </div>
+
+                <div class="mt-3 pt-2 border-top d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="toggleNewForm()">Cancel</button>
+                    <button id="submitItemBtn" type="submit" class="btn btn-primary btn-sm fw-semibold">Create Task</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <section class="mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="d-flex align-items-center gap-2">
+                <span class="fw-bold small text-uppercase text-body-secondary">Active Projects</span>
+                <span class="badge rounded-pill text-bg-secondary" th:text="${#lists.size(projects)}">0</span>
+            </div>
+            <button id="clearProjectFilterBtn"
+                    type="button"
+                    class="btn btn-link btn-sm text-decoration-none p-0 d-none"
+                    onclick="clearProjectFilter()">
+                Clear project filter
+            </button>
+        </div>
+
+        <div th:if="${#lists.isEmpty(projects)}" class="card border shadow-none">
+            <div class="card-body py-2 px-3 small text-body-secondary">
+                No projects created.
+            </div>
+        </div>
+
+        <div th:unless="${#lists.isEmpty(projects)}" class="row g-2">
+            <div th:each="project : ${projects}" class="col-12 col-sm-6 col-lg-4 col-xxl-3">
+                <div class="card border shadow-none h-100 project-chip"
+                     th:data-project-title="${project.title}">
+                    <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center gap-2">
+                        <div class="text-truncate">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="font-monospace small text-body-secondary fw-semibold"
+                                      th:text="'PRJ-' + ${project.id}">PRJ-1</span>
+                                <a th:href="@{/projects/{id}(id=${project.id})}"
+                                   class="fw-semibold small link-dark link-underline-opacity-0 link-underline-opacity-100-hover text-truncate"
+                                   th:text="${project.title}">Project</a>
+                            </div>
+                            <div class="text-body-secondary" style="font-size: 0.75rem;"
+                                 th:text="${project.dueAt != null ? 'Due ' + #temporals.format(project.dueAt, 'MMM d') : 'No due date'}">
+                                Due Dec 10
+                            </div>
+                        </div>
+
+                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                            <button type="button"
+                                    class="btn btn-outline-secondary btn-sm py-0 px-2"
+                                    style="font-size: 0.72rem;"
+                                    th:data-project-title="${project.title}"
+                                    onclick="filterByProject(this.getAttribute('data-project-title'), this)">
+                                Filter
+                            </button>
+                            <span class="badge rounded-pill text-uppercase"
+                                  style="font-size: 0.68rem;"
+                                  th:classappend="${project.status?.name() == 'COMPLETE' ? 'text-bg-success' : (project.status?.name() == 'WORKING' ? 'text-bg-primary' : 'text-bg-secondary')}"
+                                  th:text="${project.status != null ? #strings.replace(project.status.name(), '_', ' ') : '—'}">
+                                WORKING
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="card border shadow-none mb-4">
+        <div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h2 class="h6 fw-bold mb-0">My Tasks</h2>
+                <span id="myTasksCount" class="badge rounded-pill text-bg-primary">0</span>
+            </div>
+
+            <div class="btn-group btn-group-sm" role="group" aria-label="My task status filter">
+                <button type="button" class="btn btn-outline-secondary active" data-my-filter="ACTIVE" onclick="setMyTaskFilter('ACTIVE', this)">Active</button>
+                <button type="button" class="btn btn-outline-secondary" data-my-filter="WORKING" onclick="setMyTaskFilter('WORKING', this)">Working</button>
+                <button type="button" class="btn btn-outline-secondary" data-my-filter="ALL" onclick="setMyTaskFilter('ALL', this)">All Mine</button>
+            </div>
+        </div>
+
+        <div th:if="${#lists.isEmpty(workItems)}" class="card-body text-center text-body-secondary py-4 small">
+            Nothing yet. Click <strong>Create</strong> to add a task or bug.
+        </div>
+
+        <div th:unless="${#lists.isEmpty(workItems)}" class="table-responsive">
+            <table id="myTasksTable" class="table table-hover align-middle mb-0 small">
+                <thead class="table-light text-body-secondary">
+                <tr>
+                    <th class="ps-3">Type</th>
+                    <th>Key</th>
+                    <th>Task</th>
+                    <th>Project</th>
+                    <th>Due</th>
+                    <th class="pe-3">Status</th>
+                </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="item : ${workItems}"
+                    th:if="${item.assignee != null && item.assignee.username == username}"
+                    role="button"
+                    class="searchable-row my-task-row"
+                    th:data-href="@{/items/{id}(id=${item.id})}"
+                    th:data-title="${item.title}"
+                    th:data-key="'ITM-' + ${item.id}"
+                    th:data-type="${item.getItemType()}"
+                    th:data-status="${item.status?.name() ?: ''}"
+                    th:data-project="${item.project != null ? item.project.title : ''}"
+                    onclick="handleRowClick(event, this)">
+                    <td class="ps-3 text-nowrap">
+                        <span class="badge"
+                              th:classappend="${item.getItemType() == 'BUG'} ? 'text-bg-danger' : 'text-bg-primary'"
+                              th:text="${item.getItemType()}">TASK</span>
+                    </td>
+                    <td class="font-monospace text-body-secondary fw-semibold text-nowrap"
+                        th:text="'ITM-' + ${item.id}">ITM-1</td>
+                    <td style="max-width: 360px;">
+                        <a th:href="@{/items/{id}(id=${item.id})}"
+                           class="fw-semibold link-dark link-underline-opacity-0 link-underline-opacity-100-hover d-block text-truncate"
+                           th:text="${item.title}">Title</a>
+                        <div class="text-body-secondary text-truncate" th:text="${item.description}">Description</div>
+                    </td>
+                    <td class="text-nowrap">
+                        <a th:if="${item.project != null}"
+                           th:href="@{/projects/{id}(id=${item.project.id})}"
+                           class="badge text-bg-light border text-dark text-decoration-none"
+                           onclick="event.stopPropagation()"
+                           th:text="${item.project.title}">Project</a>
+                        <span th:if="${item.project == null}" class="text-body-secondary">No Project</span>
+                    </td>
+                    <td class="text-body-secondary text-nowrap"
+                        th:text="${item.dueAt != null ? #temporals.format(item.dueAt, 'MMM d') : '—'}">—</td>
+                    <td class="pe-3 text-nowrap">
+                        <span class="badge rounded-pill text-uppercase"
+                              th:classappend="${item.status?.name() == 'COMPLETE' ? 'text-bg-success' : (item.status?.name() == 'WORKING' ? 'text-bg-primary' : 'text-bg-secondary')}"
+                              th:text="${item.status != null ? #strings.replace(item.status.name(), '_', ' ') : '—'}">NOT STARTED</span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card border shadow-none">
+        <div class="card-header bg-body-tertiary py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h2 class="h6 fw-bold text-uppercase text-body-secondary mb-0">Backlog</h2>
+                <span class="badge rounded-pill text-bg-secondary" th:text="${#lists.size(workItems)}">0</span>
+            </div>
+            <div class="d-flex gap-2">
+                <select id="backlogStatusFilter" class="form-select form-select-sm py-0 w-auto" onchange="applyFilters()">
+                    <option value="">All Statuses</option>
+                    <option th:each="s : ${statuses}"
+                            th:value="${s.name()}"
+                            th:text="${#strings.replace(s.name(), '_', ' ')}"></option>
+                </select>
+                <select id="backlogTypeFilter" class="form-select form-select-sm py-0 w-auto" onchange="applyFilters()">
+                    <option value="">All Types</option>
+                    <option th:each="t : ${workItemTypes}"
+                            th:value="${t.name()}"
+                            th:text="${t.name()}"></option>
+                </select>
+            </div>
+        </div>
+
+        <div th:if="${#lists.isEmpty(workItems)}" class="card-body text-center text-body-secondary py-4 small">
+            The backlog is empty.
+        </div>
+
+        <div th:unless="${#lists.isEmpty(workItems)}" class="table-responsive">
+            <table id="backlogTable" class="table table-hover align-middle mb-0 small">
+                <thead class="table-light text-body-secondary">
+                <tr>
+                    <th class="ps-3">Type</th>
+                    <th>Key</th>
+                    <th>Summary</th>
+                    <th>Project</th>
+                    <th>Assignee</th>
+                    <th>Due</th>
+                    <th class="pe-3">Status</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="item : ${workItems}"
+                    role="button"
+                    class="searchable-row backlog-row"
+                    th:data-href="@{/items/{id}(id=${item.id})}"
+                    th:data-title="${item.title}"
+                    th:data-key="'ITM-' + ${item.id}"
+                    th:data-type="${item.getItemType()}"
+                    th:data-status="${item.status?.name() ?: ''}"
+                    th:data-project="${item.project != null ? item.project.title : ''}"
+                    onclick="handleRowClick(event, this)">
+                    <td class="ps-3 text-nowrap">
+                        <span class="badge"
+                              th:classappend="${item.getItemType() == 'BUG'} ? 'text-bg-danger' : 'text-bg-primary'"
+                              th:text="${item.getItemType()}">TASK</span>
+                    </td>
+                    <td class="font-monospace text-body-secondary fw-semibold text-nowrap"
+                        th:text="'ITM-' + ${item.id}">ITM-1</td>
+                    <td style="max-width: 340px;">
+                        <a th:href="@{/items/{id}(id=${item.id})}"
+                           class="fw-semibold link-dark link-underline-opacity-0 link-underline-opacity-100-hover d-block text-truncate"
+                           th:text="${item.title}">Title</a>
+                        <div class="text-body-secondary text-truncate" th:text="${item.description}">Description</div>
+                    </td>
+                    <td class="text-nowrap">
+                        <a th:if="${item.project != null}"
+                           th:href="@{/projects/{id}(id=${item.project.id})}"
+                           class="badge text-bg-light border text-dark text-decoration-none"
+                           onclick="event.stopPropagation()"
+                           th:text="${item.project.title}">Project</a>
+                        <span th:if="${item.project == null}" class="text-body-secondary">No Project</span>
+                    </td>
+                    <td class="text-body-secondary text-nowrap"
+                        th:text="${item.assignee != null ? item.assignee.username : '—'}">user</td>
+                    <td class="text-body-secondary text-nowrap"
+                        th:text="${item.dueAt != null ? #temporals.format(item.dueAt, 'MMM d') : '—'}">—</td>
+                    <td class="pe-3 text-nowrap">
+                        <span class="badge rounded-pill text-uppercase"
+                              th:classappend="${item.status?.name() == 'COMPLETE' ? 'text-bg-success' : (item.status?.name() == 'WORKING' ? 'text-bg-primary' : 'text-bg-secondary')}"
+                              th:text="${item.status != null ? #strings.replace(item.status.name(), '_', ' ') : '—'}">NOT STARTED</span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+</main>
+
+<script>
+    let myTaskFilter = 'ACTIVE';
+    let activeProjectFilter = '';
+
+    function handleRowClick(event, row) {
+        if (event.target.closest('a, button, select, input, form')) {
+            return;
+        }
+        const href = row.getAttribute('data-href');
+        if (href) {
+            window.location.href = href;
+        }
+    }
+
+    function setMyTaskFilter(mode, btn) {
+        myTaskFilter = mode;
+        document.querySelectorAll('[data-my-filter]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyFilters();
+    }
+
+    function filterByProject(projectTitle, btn) {
+        if (activeProjectFilter === projectTitle) {
+            clearProjectFilter();
+            return;
+        }
+        activeProjectFilter = projectTitle;
+        document.querySelectorAll('.project-chip').forEach(c => c.classList.remove('border-primary', 'bg-primary-subtle', 'bg-opacity-10'));
+        btn.closest('.project-chip').classList.add('border-primary');
+        document.getElementById('clearProjectFilterBtn').classList.remove('d-none');
+        applyFilters();
+    }
+
+    function clearProjectFilter() {
+        activeProjectFilter = '';
+        document.querySelectorAll('.project-chip').forEach(c => c.classList.remove('border-primary'));
+        document.getElementById('clearProjectFilterBtn').classList.add('d-none');
+        applyFilters();
+    }
+
+    function applyFilters() {
+        const q = document.getElementById('globalSearch').value.trim().toLowerCase();
+        const statusFilter = document.getElementById('backlogStatusFilter')?.value || '';
+        const typeFilter = document.getElementById('backlogTypeFilter')?.value || '';
+
+        let visibleMyTasks = 0;
+
+        document.querySelectorAll('tr.my-task-row').forEach(row => {
+            const text = row.textContent.toLowerCase();
+            const status = row.getAttribute('data-status') || '';
+            const project = row.getAttribute('data-project') || '';
+
+            const matchesQuery = !q || text.includes(q);
+            const matchesProject = !activeProjectFilter || project === activeProjectFilter;
+
+            let matchesMode = true;
+            if (myTaskFilter === 'ACTIVE') {
+                matchesMode = status !== 'COMPLETE';
+            } else if (myTaskFilter === 'WORKING') {
+                matchesMode = status === 'WORKING';
+            }
+
+            const show = matchesQuery && matchesProject && matchesMode;
+            row.classList.toggle('d-none', !show);
+            if (show) visibleMyTasks++;
+        });
+
+        const countBadge = document.getElementById('myTasksCount');
+        if (countBadge) countBadge.textContent = visibleMyTasks;
+
+        document.querySelectorAll('tr.backlog-row').forEach(row => {
+            const text = row.textContent.toLowerCase();
+            const status = row.getAttribute('data-status') || '';
+            const type = row.getAttribute('data-type') || '';
+            const project = row.getAttribute('data-project') || '';
+
+            const matchesQuery = !q || text.includes(q);
+            const matchesProject = !activeProjectFilter || project === activeProjectFilter;
+            const matchesStatus = !statusFilter || status === statusFilter;
+            const matchesType = !typeFilter || type === typeFilter;
+
+            row.classList.toggle('d-none', !(matchesQuery && matchesProject && matchesStatus && matchesType));
+        });
+    }
+
+    function handleGlobalSearch() {
+        applyFilters();
+
+        const input = document.getElementById('globalSearch');
+        const dropdown = document.getElementById('searchDropdown');
+        const q = input.value.trim().toLowerCase();
+
+        if (!q) {
+            dropdown.classList.add('d-none');
+            dropdown.innerHTML = '';
+            return;
+        }
+
+        const matches = [];
+        document.querySelectorAll('tr.backlog-row').forEach(row => {
+            if (matches.length < 8 && row.textContent.toLowerCase().includes(q)) {
+                matches.push({
+                    href: row.getAttribute('data-href'),
+                    key: row.getAttribute('data-key'),
+                    title: row.getAttribute('data-title'),
+                    type: row.getAttribute('data-type')
+                });
+            }
+        });
+
+        if (matches.length === 0) {
+            dropdown.innerHTML = '<div class="list-group-item text-body-secondary small text-center py-3">No matching tasks or bugs</div>';
+        } else {
+            dropdown.innerHTML = matches.map(m => `
+                <a href="${m.href}" class="list-group-item list-group-item-action d-flex align-items-center justify-content-between py-2 px-3">
+                    <div class="d-flex align-items-center gap-2 text-truncate pe-2">
+                        <span class="font-monospace small text-body-secondary fw-semibold">${escapeHtml(m.key)}</span>
+                        <span class="fw-semibold small text-truncate">${escapeHtml(m.title)}</span>
+                    </div>
+                    <span class="badge ${m.type === 'BUG' ? 'text-bg-danger' : 'text-bg-primary'}">
+                        ${escapeHtml(m.type)}
+                    </span>
+                </a>
+            `).join('');
+        }
+        dropdown.classList.remove('d-none');
+    }
+
+    function escapeHtml(str) {
+        return (str || '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+    }
+
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('#searchContainer')) {
+            document.getElementById('searchDropdown').classList.add('d-none');
+        }
+    });
+
+    function syncFormFields() {
+        const kind = document.getElementById("kindSelect").value;
+        const isProject = kind === "PROJECT";
+
+        document.getElementById("projectFields").classList.toggle("d-none", !isProject);
+        document.getElementById("workItemFields").classList.toggle("d-none", isProject);
+
+        const labelText = isProject ? "Project" : kind.charAt(0) + kind.slice(1).toLowerCase();
+        document.getElementById("newFormHeading").textContent = "Create " + labelText;
+        document.getElementById("submitItemBtn").textContent = "Create " + labelText;
+    }
+
+    function toggleNewForm() {
+        const panel = document.getElementById("newItemPanel");
+        const opening = panel.classList.contains("d-none");
+        panel.classList.toggle("d-none", !opening);
+
+        if (opening) {
+            document.getElementById("kindSelect").value = "TASK";
+            syncFormFields();
+            document.getElementById("title").focus();
+        }
+    }
+
+    syncFormFields();
+    applyFilters();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
